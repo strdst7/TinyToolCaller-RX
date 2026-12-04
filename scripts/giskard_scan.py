@@ -40,7 +40,10 @@ def main() -> None:
     def predict(df):
         outs = []
         for _, row in df.iterrows():
-            ex = {"query": row["query"], "tools": row["tools"]}
+            tools = row["tools"]
+            if isinstance(tools, str):
+                tools = json.loads(tools)
+            ex = {"query": row["query"], "tools": tools}
             prompt = data.to_prompt_text(ex)
             outs.append(eval_mod.generate(tok, m, prompt))
         return outs

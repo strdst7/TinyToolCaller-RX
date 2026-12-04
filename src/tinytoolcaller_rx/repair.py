@@ -15,7 +15,10 @@ def needs_repair(raw_output: str) -> bool:
 
 
 def repair_prompt(ex: dict, bad_output: str) -> list[dict]:
-    """Build the ChatML messages for the retry turn."""
+    """Build the ChatML messages for the retry turn. Accepts raw dataset rows
+    (JSON-string fields) or decoded dicts."""
+    from . import data
+    ex = data.as_row(ex)
     user = build_user_message(ex["query"], ex["tools"])
     return [
         {"role": "system", "content": SYSTEM_PROMPT},

@@ -76,7 +76,7 @@ def main() -> None:
         freq = overlap["test_tool_counts"]
         bad = [t for t in overlap["uncovered"] if freq.get(t, 0) >= 10]
         novel_items = sum(1 for ex in splits["test"]
-                          if {t["name"] for t in ex["tools"]}
+                          if {t["name"] for t in data.as_row(ex)["tools"]}
                           & set(overlap["uncovered"]))
         overlap["test_items_with_novel_tool"] = novel_items
         print(f"test items containing ≥1 unseen-in-train tool: "

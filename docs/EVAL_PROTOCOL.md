@@ -70,13 +70,16 @@ model returns `{"name": "none"}` with empty arguments.
 always reported as separate columns.
 
 **Tool-familiarity stratification** (protocol amendment 2026-12-04, made
-*before* any training run, after real-data validation of the splits): the test
-pool contains items whose tool list includes tool names never seen in train
-(148/1,000 items at seed 42; no single novel tool exceeds 4 test items, within
-the §1 tolerance). Every test evaluation therefore reports O-FME **overall** and
-**per stratum**: `seen tools` (all tool names in the item appeared in train)
-and `novel tools` (≥1 name unseen in train). Headline claims quote the overall
-number; the novel-tools stratum quantifies generalization to new tools.
+*before* any training run, after real-data validation of the splits): part of
+the test pool contains items whose tool list includes tool names never seen in
+train (no single novel tool exceeds 4 test items, within the §1 tolerance).
+The exact counts are **build-time facts, recorded in
+`results/tool_overlap_report.json`** (`n_uncovered_in_train`,
+`test_items_with_novel_tool`), not hard-coded here. Every test evaluation
+reports O-FME **overall** and **per stratum**: `seen tools` (all tool names in
+the item appeared in train) and `novel tools` (≥1 name unseen in train).
+Headline claims quote the overall number; the novel-tools stratum quantifies
+generalization to new tools.
 
 ## 4. Statistical analysis (`src/tinytoolcaller_rx/stats.py`)
 
