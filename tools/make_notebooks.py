@@ -43,27 +43,57 @@ def nb(cells):
 NOTEBOOKS = {
     "01_data_prep.ipynb": nb([
         md("# 01 — Data prep: build the pre-registered splits\n",
-           "Loads xLAM-60k from the **CC-BY-4.0 mirror bucket** (no gating, no token needed) —",
-           "or pass `--source gated` with `HF_TOKEN` to use the canonical Salesforce repo.",
-           "Draws **test (1,000) → val (500) → train (5,000)**, seed 42, *test first*.",
-           "Adds the 200-item robustness set. Pushes splits + provenance to your HF hub.\n",
-           "**Protocol:** `docs/EVAL_PROTOCOL.md` §1 — read it before running this cell."),
-        code(SETUP),
-        md("## Build splits"),
-        code("""#@title Build splits (runs BEFORE any training; also writes the overlap report)
-# Self-locating: absolute paths, works regardless of notebook cwd.
-%%bash
-cd /content/rx || { echo "❌ /content/rx missing — run the setup cell (cell 0) first"; exit 1; }
-python scripts/build_splits.py --push && python scripts/augment_refusals.py
-"""),
-        code("""import json
-rep = json.load(open("/content/rx/results/tool_overlap_report.json"))
+           "**One cell does everything**: fresh clone (or pull), deps, secrets, "
+           "splits from the CC-BY-4.0 mirror bucket, robustness set, push to HF, validation.",
+           "No ordering dependencies — re-running it is always safe (idempotent).\n",
+           "**Protocol:** `docs/EVAL_PROTOCOL.md` §1 — read it before running.\n",
+           "Secrets needed (Colab ▸ Secrets, key icon): `HF_TOKEN` (**Write** role — the cell pushes the splits).",
+           "`WANDB_API_KEY` optional (not needed until notebook 02)."),
+        code("""#@title Build the pre-registered splits — run this ONE cell (idempotent)
+import importlib.util, json, os, subprocess, sys
+
+RX = "/content/rx"
+os.chdir("/content")                      # repairs any broken cwd first
+if not os.path.isdir(RX):
+    subprocess.run(["git", "clone", "-q", "-b", "main",
+                    "https://github.com/strdst7/TinyToolCaller-RX.git", RX],
+                   check=True)
+    print("fresh clone ✅")
+else:
+    subprocess.run(["git", "-C", RX, "pull", "-q"], check=False)
+    print("existing clone refreshed ✅")
+os.chdir(RX)                              # all later steps run from the repo root
+
+if importlib.util.find_spec("datasets") is None:
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q",
+                    "-r", "requirements.txt", "pytest"], check=True)
+    print("deps installed ✅")
+else:
+    print("deps already present ✅")
+
+try:
+    from google.colab import userdata
+    for k in ("HF_TOKEN", "WANDB_API_KEY", "HF_USERNAME"):
+        try:
+            os.environ[k] = userdata.get(k)
+        except Exception:
+            print(f"⚠️ secret {k} not set")
+except Exception:
+    print("⚠️ not on Colab — secrets must be in the environment")
+
+subprocess.run([sys.executable, "-m", "pytest", "tests/", "-q"], check=True)
+
+subprocess.run([sys.executable, "scripts/build_splits.py", "--push"], check=True)
+subprocess.run([sys.executable, "scripts/augment_refusals.py"], check=True)
+
+rep = json.load(open("results/tool_overlap_report.json"))
 print("test tools:", rep["n_test_tools"], "| uncovered in train:", rep["n_uncovered_in_train"],
       "| test items w/ novel tool:", rep.get("test_items_with_novel_tool"))
 freq = rep["test_tool_counts"]
 bad = [t for t in rep["uncovered"] if freq.get(t, 0) >= 10]
 assert not bad, f"protocol violation: {bad} appear >=1% in test but never in train"
-print("✅ splits built and pushed (uncovered tools within protocol tolerance — see EVAL_PROTOCOL §1)")"""),
+print("\\n✅ DONE — splits + provenance pushed to HF (dataset may be private: make it public in Settings)")
+print("   https://huggingface.co/datasets/<your-user>/tinytoolcaller-rx-splits")"""),
     ]),
     "02_train_qlora.ipynb": nb([
         md("# 02 — QLoRA training (T4, ~2–4 h)\n",
