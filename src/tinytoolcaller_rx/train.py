@@ -5,7 +5,9 @@ produce the JSON call, not to parrot the prompt.
 """
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 from typing import Any
 
 from datasets import Dataset
@@ -64,13 +66,21 @@ def collate(tok, batch: list[dict]) -> dict:
 
 
 class LossLogger(TrainerCallback):
-    """Capture per-step loss for figures without depending on W&B being live."""
-    def __init__(self):
+    """Capture per-step loss for figures without depending on W&B being live.
+
+    Writes the history to disk after every log step so an OOM or runtime
+    disconnect never loses the loss curve.
+    """
+    def __init__(self, out_path: str):
         self.history: list[dict[str, Any]] = []
+        self.out_path = out_path
 
     def on_log(self, args, state, control, logs=None, **kw):
         if logs and "loss" in logs:
             self.history.append({"step": state.global_step, "loss": logs["loss"]})
+            Path(self.out_path).parent.mkdir(parents=True, exist_ok=True)
+            with open(self.out_path, "w") as f:
+                json.dump(self.history, f)
 
 
 def train(train_ds: Dataset, cfg_overrides: dict | None = None,
@@ -111,7 +121,7 @@ def train(train_ds: Dataset, cfg_overrides: dict | None = None,
     )
 
     from transformers import Trainer, DataCollatorForSeq2Seq
-    loss_cb = LossLogger()
+    loss_cb = LossLogger(f"{out_dir}/loss_history.json")
     trainer = Trainer(
         model=m, args=args, train_dataset=tokenized,
         data_collator=lambda b: collate(tok, b),
@@ -123,8 +133,8 @@ def train(train_ds: Dataset, cfg_overrides: dict | None = None,
     m.save_pretrained(adapter_dir)
     tok.save_pretrained(adapter_dir)
 
-    import json
-    from pathlib import Path
+    # final write: guarantees the file exists (possibly empty) even if the
+    # trainer never emitted a log step
     Path(out_dir).mkdir(parents=True, exist_ok=True)
     with open(f"{out_dir}/loss_history.json", "w") as f:
         json.dump(loss_cb.history, f)

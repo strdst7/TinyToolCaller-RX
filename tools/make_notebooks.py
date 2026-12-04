@@ -161,15 +161,26 @@ print("✅ adapter ->", adapter)
 
 !python scripts/capture_environment.py"""),
         md("## Loss curve"),
-        code("""import os
+        code("""#@title Loss curve
+import os
 import json
 import matplotlib.pyplot as plt
+
+# self-locating: repair cwd if the runtime restarted (same guard as the train cell)
+if os.path.exists("/content/rx"):
+    os.chdir("/content/rx")
 
 history_path = "artifacts/adapter_main/loss_history.json"
 
 if not os.path.exists(history_path):
-    print(f"❌ Loss history file not found at '{history_path}'.")
-    print("Please make sure the training cell above has completed successfully before running this plot.")
+    print(f"❌ Loss history file not found at '{os.path.abspath(history_path)}'.")
+    if os.path.isdir("artifacts/adapter_main/adapter"):
+        print("The adapter dir exists but the history file doesn't — this repo")
+        print("predates incremental loss logging. Re-run the training cell.")
+    else:
+        print("The training cell only writes this file after `trainer.train()`")
+        print("fully completes — so either it is still running, or it crashed.")
+        print("Check the training cell's output above for the real error.")
 else:
     with open(history_path) as f:
         h = json.load(f)
