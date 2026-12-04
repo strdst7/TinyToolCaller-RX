@@ -97,7 +97,7 @@ def main() -> None:
         api = HfApi(token=token)
         user = api.whoami()["name"]
         repo = f"{user}/{config.SPLITS_REPO}"
-        api.create_repo(repo, repo_type="dataset", exist_ok=True)
+        api.create_repo(repo, repo_type="dataset", exist_ok=True, private=False)
         for name in ("train", "val", "test"):
             splits[name].push_to_hub(repo, config_name="splits",
                                      split_name=name, token=token)
