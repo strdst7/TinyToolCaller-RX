@@ -23,6 +23,20 @@ CSV_HEADER = ("cell,lora_r,train_size,epochs,quant,split,n,json_valid,"
               "tool_exact,args_exact,mean_arg_f1\n")
 
 
+def _load_split(name: str):
+    """Local jsonl if present (same session as notebook 01); else pull from the
+    HF splits repo (needs HF_USERNAME + a read token for a private repo)."""
+    p = config.DATA_DIR / f"{name}.jsonl"
+    if p.exists():
+        return data.Dataset.from_json(str(p))
+    import os
+    from huggingface_hub import hf_hub_download
+    user = os.environ["HF_USERNAME"]
+    path = hf_hub_download(f"{user}/{config.SPLITS_REPO}",
+                           f"data/{name}.jsonl", repo_type="dataset")
+    return data.Dataset.from_json(path)
+
+
 def run_cell(lora_r: int, train_size: int, epochs: int, quant: str,
              val_ds, train_ds) -> dict:
     tag = f"r{lora_r}_n{train_size}_e{epochs}_{quant}"
@@ -46,8 +60,8 @@ def main() -> None:
     ap.add_argument("--max-val", type=int, default=500)
     args = ap.parse_args()
 
-    val_ds = data.Dataset.from_json(str(config.DATA_DIR / "val.jsonl"))
-    train_main = data.Dataset.from_json(str(config.DATA_DIR / "train.jsonl"))
+    val_ds = _load_split("val")
+    train_main = _load_split("train")
 
     quant_default = "nf4"
     cells = []
