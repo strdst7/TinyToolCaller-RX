@@ -14,7 +14,7 @@ SETUP = """#@title 0. Setup — clone repo, install deps, secrets
 REPO_URL = "https://github.com/strdst7/TinyToolCaller-RX.git"  #@param {type:"string"}
 BRANCH = "main"  #@param {type:"string"}
 
-!cd /content && git clone -b $BRANCH $REPO_URL rx 2>/dev/null || true
+!cd /content && (test -d rx && git -C rx pull -q || git clone -q -b $BRANCH $REPO_URL rx)
 %cd /content/rx
 !pip install -q -r requirements.txt pytest
 

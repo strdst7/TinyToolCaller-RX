@@ -100,6 +100,7 @@ def train(train_ds: Dataset, cfg_overrides: dict | None = None,
         warmup_ratio=cfg["warmup_ratio"],
         fp16=True,                      # T4: fp16, never bf16
         gradient_checkpointing=cfg["gradient_checkpointing"],
+        gradient_checkpointing_kwargs={"use_reentrant": False},
         optim=cfg["optim"],
         logging_steps=10,
         save_strategy="no",             # checkpoints managed by eval loop

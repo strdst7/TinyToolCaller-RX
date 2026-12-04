@@ -44,8 +44,15 @@ def load_base(quant: str = "nf4") -> AutoModelForCausalLM:
 def attach_lora(model, r: int | None = None, alpha: int | None = None) -> object:
     r = r or config.QLORA["lora_r"]
     alpha = alpha or config.QLORA["lora_alpha"]
-    model = prepare_model_for_kbit_training(model,
-                                            use_gradient_checkpointing=True)
+    # non-reentrant checkpointing + input grads: with a frozen quantized base
+    # and no trainable embedding, the default (reentrant) checkpointing fails
+    # backward with "element 0 of tensors does not require grad"
+    model.enable_input_require_grads()
+    model.gradient_checkpointing_enable(
+        gradient_checkpointing_kwargs={"use_reentrant": False})
+    model = prepare_model_for_kbit_training(
+        model, use_gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False})
     lcfg = LoraConfig(
         r=r, lora_alpha=alpha, lora_dropout=config.QLORA["lora_dropout"],
         target_modules=config.QLORA["target_modules"],
