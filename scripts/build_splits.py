@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Build the pre-registered splits (EVAL_PROTOCOL §1). RUN FIRST — before any training.
+
+Downloads xLAM-60k (gated), draws test → val → train deterministically, enforces
+query-disjointness and per-tool coverage, uploads splits to the HF hub, and
+writes the tool-overlap report to results/.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from tinytoolcaller_rx import config, data  # noqa: E402
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(config.DATA_DIR))
+    ap.add_argument("--push", action="store_true",
+                    help="upload splits to HF hub as $HF_USERNAME/tinytoolcaller-rx-splits")
+    args = ap.parse_args()
+
+    token = os.environ.get("HF_TOKEN")
+    if not token:
+        print("WARNING: HF_TOKEN not set — gated xLAM will fail to load.")
+
+    ds = data.load_source(token=token)
+    print(f"source rows: {len(ds)}")
+
+    splits = data.build_splits(ds, seed=config.SEED)
+    for name, s in splits.items():
+        if name == "train_full" and not args.push:
+            continue
+        path = Path(args.out) / f"{name}.jsonl"
+        s.to_json(path)
+        print(f"{name}: {len(s)} rows -> {path}")
+
+    overlap = data.tool_overlap_report(
+        {k: s for k, s in splits.items() if k != "train_full"})
+    uncovered = overlap["n_uncovered_in_train"]
+    print(f"\ntest tool universe: {overlap['n_test_tools']} unique tools")
+    print(f"tools NOT covered by train: {uncovered}")
+
+    Path(config.RESULTS_DIR).mkdir(exist_ok=True, parents=True)
+    with open(config.RESULTS_DIR / "tool_overlap_report.json", "w") as f:
+        json.dump(overlap, f, indent=2, default=str)
+
+    if uncovered:
+        # Protocol choice (documented in EVAL_PROTOCOL §1): uncovered tool names
+        # are allowed only if their test frequency is < 1% of items; otherwise fail.
+        freq = dict(overlap["top_test_tools"])
+        bad = [t for t in overlap["uncovered"]
+               if freq.get(t, 0) >= 10]  # ≥10 items = ≥1% of 1k test set
+        if bad:
+            raise SystemExit(
+                f"Protocol violation: tools {bad} appear ≥1% in test but never in "
+                "train. Re-run with a different seed ONLY if you record it in "
+                "results/DEVIATIONS.md (and never re-draw test after peeking).")
+    print("✅ splits valid, overlap within protocol tolerance")
+
+    for name, s in splits.items():
+        stats = data.dataset_stats(s)
+        print(f"stats[{name}]: {stats}")
+
+    if args.push:
+        from huggingface_hub import HfApi
+        api = HfApi(token=token)
+        user = api.whoami()["name"]
+        repo = f"{user}/{config.SPLITS_REPO}"
+        api.create_repo(repo, repo_type="dataset", exist_ok=True)
+        for name in ("train", "val", "test"):
+            splits[name].push_to_hub(repo, config_name="splits",
+                                     split_name=name, token=token)
+        api.upload_file(
+            path_or_fileobj=str(config.RESULTS_DIR / "tool_overlap_report.json"),
+            path_in_repo="tool_overlap_report.json",
+            repo_id=repo, repo_type="dataset", token=token)
+        print(f"✅ pushed to https://huggingface.co/datasets/{repo} (v1.0.0 — tag this)")
+
+
+if __name__ == "__main__":
+    main()

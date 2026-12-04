@@ -1,0 +1,45 @@
+# TinyToolCaller-RX — equivalent Axolotl config (program skill: Axolotl management).
+# Trains the SAME model as config/qlora_t4.yaml — a cross-framework
+# reproducibility check: axolotl train config/axolotl.yml
+base_model: Qwen/Qwen2.5-1.5B-Instruct
+model_type: AutoModelForCausalLM
+tokenizer_type: AutoTokenizer
+trust_remote_code: true
+
+load_in_4bit: true
+adapter: lora
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target_linear: true
+
+sequence_len: 1024
+sample_packing: false
+pad_to_sequence_len: true
+
+datasets:
+  - path: tinytoolcaller_rx_local_train   # register via dataset_plugins or convert
+    type: chat_template
+    chat_template: chatml
+
+val_set_size: 0
+num_epochs: 2
+gradient_accumulation_steps: 4
+micro_batch_size: 4
+optimizer: paged_adamw_8bit
+lr_scheduler: cosine
+learning_rate: 0.0002
+warmup_ratio: 0.03
+weight_decay: 0.01
+max_grad_norm: 0.3
+
+fp16: true            # T4-safe; bf16: false explicitly
+bf16: false
+gradient_checkpointing: true
+flash_attention: false   # not available on Turing
+
+seed: 42
+logging_steps: 10
+output_dir: artifacts/axolotl_out
+hub_model_id: ""      # set before hub push
+wandb_project: tinytoolcaller-rx

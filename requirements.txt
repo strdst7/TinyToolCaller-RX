@@ -1,0 +1,21 @@
+# TinyToolCaller-RX — known-good ranges, not exact pins.
+# Colab ships recent versions; run `pip check` after install.
+# NOTE: claim "tested with X.Y" only after an actual run — record in results/env/.
+transformers>=4.51,<5
+datasets>=3.2
+accelerate>=1.4
+peft>=0.15
+trl>=0.17
+bitsandbytes>=0.45
+sentencepiece
+# evaluation / stats
+lm-eval>=0.4.5
+matplotlib
+pandas
+# tracking / hub
+wandb
+huggingface_hub>=0.30
+# optional quality scan (heavy; opt-in)
+# giskard
+# dev
+pytest>=8

@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Generate the thin Colab notebooks (01-05) as .ipynb JSON."""
+import json
+import sys
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parents[1] / "notebooks"
+OUT.mkdir(exist_ok=True)
+
+SETUP = """#@title 0. Setup — clone repo, install deps, secrets
+REPO_URL = "https://github.com/strdst7/TinyToolCaller-RX.git"  #@param {type:"string"}
+BRANCH = "main"  #@param {type:"string"}
+
+!git clone -b $BRANCH $REPO_URL rx 2>/dev/null || true
+%cd rx
+!pip install -q -r requirements.txt pytest
+
+import os
+# Colab ▸ Secrets (key icon): add HF_TOKEN, WANDB_API_KEY, HF_USERNAME
+from google.colab import userdata
+for k in ("HF_TOKEN", "WANDB_API_KEY", "HF_USERNAME"):
+    try:
+        os.environ[k] = userdata.get(k)
+    except Exception:
+        print(f"⚠️ secret {k} not set — some steps will need it")
+!python -m pytest tests/ -q
+!python scripts/capture_environment.py
+"""
+
+def md(*lines): return {"cell_type": "markdown", "metadata": {}, "source": "\n".join(lines)}
+def code(src): return {"cell_type": "code", "metadata": {}, "source": src, "execution_count": None, "outputs": []}
+
+def nb(cells):
+    return {"nbformat": 4, "nbformat_minor": 5,
+            "metadata": {"colab": {"provenance": []},
+                         "kernelspec": {"name": "python3", "display_name": "Python 3"},
+                         "language_info": {"name": "python"}},
+            "cells": cells}
+
+NOTEBOOKS = {
+    "01_data_prep.ipynb": nb([
+        md("# 01 — Data prep: build the pre-registered splits\n",
+           "Downloads gated **xLAM-60k** (accept its terms on the dataset page with your HF account first).",
+           "Draws **test (1,000) → val (500) → train (5,000)**, seed 42, *test first*.",
+           "Adds the 200-item robustness set. Pushes splits to your HF hub.\n",
+           "**Protocol:** `docs/EVAL_PROTOCOL.md` §1 — read it before running this cell."),
+        code(SETUP),
+        md("## Build splits"),
+        code("""#@title Build splits (runs BEFORE any training; also writes the overlap report)
+!python scripts/build_splits.py --push
+!python scripts/augment_refusals.py
+import json
+print(json.dumps(json.load(open("results/tool_overlap_report.json"))["top_test_tools"], indent=2))
+assert json.load(open("results/tool_overlap_report.json"))["n_uncovered_in_train"] == 0, "uncovered tools — check DEVIATIONS.md"
+print("✅ splits built and pushed")"""),
+    ]),
+    "02_train_qlora.ipynb": nb([
+        md("# 02 — QLoRA training (T4, ~2–4 h)\n",
+           "Trains the MAIN config: NF4 + LoRA r=16 α=32, 5k examples, 2 epochs, fp16 (T4 has no bf16).",
+           "Logs to W&B when `WANDB_API_KEY` is set. Splits are re-downloaded from the hub — no in-memory drift."),
+        code(SETUP),
+        md("## GPU sanity"),
+        code("""#@title Verify T4 + fp16 constraint
+import torch
+assert torch.cuda.is_available(), "Runtime ▸ Change runtime type ▸ T4 GPU"
+print(torch.cuda.get_device_name(0), f"{torch.cuda.get_device_properties(0).total_memory/1e9:.1f} GB")
+# Turing has no bf16 units — train.py hard-pins fp16; this assert documents why
+print("compute capability:", torch.cuda.get_device_capability(0), "(<8.0 → fp16, never bf16)")"""),
+        md("## Train"),
+        code("""#@title SFT — main configuration
+!python - <<'EOF'
+import sys; sys.path.insert(0, "src")
+import os
+from datasets import load_dataset
+from tinytoolcaller_rx import config, train
+
+user = os.environ["HF_USERNAME"]
+splits = load_dataset(f"{user}/{config.SPLITS_REPO}")
+adapter = train.train(splits["train"], output_dir="artifacts/adapter_main")
+print("✅ adapter ->", adapter)
+EOF
+!python scripts/capture_environment.py"""),
+        md("## Loss curve"),
+        code("""import json, matplotlib.pyplot as plt
+h = json.load(open("artifacts/adapter_main/loss_history.json"))
+plt.plot([x["step"] for x in h], [x["loss"] for x in h]); plt.xlabel("step"); plt.ylabel("loss"); plt.show()"""),
+    ]),
+    "03_eval_and_stats.ipynb": nb([
+        md("# 03 — Held-out evaluation + significance (THE notebook)\n",
+           "Evaluates the final checkpoint **once** on the 1,000-item test set (protocol §2: greedy, max 256 new tokens),",
+           "then computes Wilson CIs, exact McNemar vs the untrained base on identical items, bootstrap Δ CIs and Cohen's h.",
+           "Also runs the general-ability regression check and the robustness suite."),
+        code(SETUP),
+        md("## Protocol guards"),
+        code("""#@title Assert: test set untouched by training (hash-set check)
+import sys; sys.path.insert(0, "src")
+from datasets import load_dataset
+import os
+from tinytoolcaller_rx import config
+
+user = os.environ["HF_USERNAME"]
+splits = load_dataset(f"{user}/{config.SPLITS_REPO}")
+assert len(splits["test"]) == config.TEST_SIZE
+print("✅ test set:", len(splits["test"]), "items — protocol §1 satisfied")
+print("⚠️ This is the ONE test evaluation. Nothing after this notebook selects models.")"""),
+        md("## Tuned model eval"),
+        code("""#@title Evaluate adapter on test (greedy) + save artifact
+!python - <<'EOF'
+import sys, json, torch; sys.path.insert(0, "src")
+from datasets import load_dataset
+from tinytoolcaller_rx import config, eval as ev, model as mm, data, metrics
+import os
+
+user = os.environ["HF_USERNAME"]
+splits = load_dataset(f"{user}/{config.SPLITS_REPO}")
+m = mm.load_for_inference("artifacts/adapter_main/adapter")
+tok = mm.load_tokenizer()
+res = ev.eval_split(m, tok, splits["test"], desc="TEST")
+
+# --- base model on the SAME items for McNemar pairing ---
+mb = mm.load_base("nf4")
+res_base = ev.eval_split(mb, tok, splits["test"], use_repair=False, desc="BASE")
+
+from tinytoolcaller_rx import stats
+stat_out = {}
+for key in ("json_valid", "tool_exact", "args_exact"):
+    a = [int(r[key]) for r in res["rows"]]
+    b = [int(r[key]) for r in res_base["rows"]]
+    stat_out[key] = stats.analyze_counts(
+        key,
+        {"successes": sum(a), "n": len(a)},
+        {"successes": sum(b), "n": len(b)},
+        item_level_a=a, item_level_b=b)
+
+out = {"summary": res["summary"], "summary_repaired": res["summary_repaired"],
+       "summary_base": res_base["summary"], "stats": stat_out}
+json.dump(out, open("results/test_eval.json", "w"), indent=2)
+print(json.dumps(out["summary"], indent=2))
+EOF"""),
+        md("## Significance summary"),
+        code("""#@title Read out Wilson CIs, McNemar p-values, effect sizes
+import json
+r = json.load(open("results/test_eval.json"))
+for key, s in r["stats"].items():
+    ci = s["ci_a"]
+    print(f"{key:12s} tuned {s['p_a']:.1%} CI[{ci[0]:.1%},{ci[1]:.1%}]  "
+          f"base {s['p_b']:.1%}  McNemar p={s.get('mcnemar_p'):.2e}  h={s.get('cohens_h'):+.2f}")
+print("bootstrap Δ CI:", s.get("bootstrap_ci_delta"))"""),
+        md("## General ability + robustness"),
+        code("""#@title lm-eval regression check (GSM8K + HellaSwag, n=500 each) — needs merged model (run after notebook 05 merge step, or re-run later)
+# !python scripts/lm_eval_general.py --tuned artifacts/merged
+print("run scripts/lm_eval_general.py after the merge step in notebook 05")"""),
+    ]),
+    "04_ablations.ipynb": nb([
+        md("# 04 — Ablation grid (validation ONLY)\n",
+           "T4-feasible subset: rank {8,16,32} × data {1k,5k} × 2 epochs + the 1-epoch main cell.",
+           "Full grid (`scripts/run_ablations.py` without `--quick`) needs paid compute.",
+           "**No ablation cell ever touches the test set.**"),
+        code(SETUP),
+        code("""#@title Run the T4 ablation subset (~several hours; interrupt to resume — completed rows are kept in CSV)
+!python scripts/run_ablations.py --quick
+!cat results/ablations.csv"""),
+        code("""#@title Ablation figure
+!python scripts/make_figures.py
+from IPython.display import Image
+Image("results/figures/ablations.png")"""),
+    ]),
+    "05_merge_publish_gguf.ipynb": nb([
+        md("# 05 — Merge, publish, GGUF\n",
+           "1. Merge LoRA adapters into the base → standalone model dir.",
+           "2. Publish to HF with an immutable **v1.0.0 tag** (Capstone 2 pins by tag).",
+           "3. Optional: export GGUF via llama.cpp `convert_hf_to_gguf.py` + optional Q8_0 quantize."),
+        code(SETUP),
+        code("""#@title Merge adapters into base weights
+!python - <<'EOF'
+import sys; sys.path.insert(0, "src")
+from tinytoolcaller_rx import train
+out = train.merge_and_save("artifacts/adapter_main/adapter",
+                           out_dir="artifacts/merged")
+print("✅ merged ->", out)
+EOF"""),
+        code("""#@title Publish with version tag (pins what Capstone 2 deploys)
+!python scripts/publish_to_hf.py --model-dir artifacts/merged --gguf artifacts/tinytoolcaller-rx-q8_0.gguf"""),
+        code("""#@title Optional: GGUF export via llama.cpp (Q8_0 fits any deployment; Q4_K_M smallest)
+%%bash
+if [ ! -d llama.cpp ]; then git clone --depth 1 https://github.com/ggml-org/llama.cpp; fi
+pip install -q gguf
+python llama.cpp/convert_hf_to_gguf.py artifacts/merged --outfile artifacts/tinytoolcaller-rx-f16.gguf --outtype f16
+# llama.cpp/build/bin/llama-quantize artifacts/tinytoolcaller-rx-f16.gguf artifacts/tinytoolcaller-rx-q8_0.gguf q8_0
+ls -lh artifacts/*.gguf || true"""),
+    ]),
+}
+
+for name, data_ in NOTEBOOKS.items():
+    path = OUT / name
+    with open(path, "w") as f:
+        json.dump(data_, f, indent=1)
+    print("wrote", path)

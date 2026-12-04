@@ -1,0 +1,45 @@
+{
+  "train_batch_size": "auto",
+  "train_micro_batch_size_per_gpu": 4,
+  "gradient_accumulation_steps": 4,
+  "gradient_clipping": 0.3,
+  "steps_per_print": 10,
+
+  "zero_optimization": {
+    "stage": 2,
+    "contiguous_gradients": true,
+    "overlap_comm": true,
+    "reduce_scatter": true,
+    "offload_optimizer": {
+      "device": "cpu",
+      "pin_memory": true
+    }
+  },
+
+  "optimizer": {
+    "type": "AdamW",
+    "params": {
+      "lr": 2.0e-4,
+      "weight_decay": 0.01,
+      "betas": [0.9, 0.999],
+      "eps": 1e-8
+    }
+  },
+
+  "scheduler": {
+    "type": "WarmupDecayLR",
+    "params": {
+      "warmup_ratio": 0.03,
+      "total_num_steps": "auto"
+    }
+  },
+
+  "fp16": {
+    "enabled": true,
+    "auto_cast": true
+  },
+
+  "bf16": { "enabled": false },
+
+  "zero_allow_untested_optimizer": true
+}

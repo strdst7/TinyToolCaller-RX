@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+data/*.jsonl
+data/robustness/
+artifacts/
+wandb/
+results/figures/
+*.gguf
+.ipynb_checkpoints/
