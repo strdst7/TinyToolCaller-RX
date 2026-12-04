@@ -51,10 +51,13 @@ NOTEBOOKS = {
         code(SETUP),
         md("## Build splits"),
         code("""#@title Build splits (runs BEFORE any training; also writes the overlap report)
-!python scripts/build_splits.py --push
-!python scripts/augment_refusals.py
-import json
-rep = json.load(open("results/tool_overlap_report.json"))
+# Self-locating: absolute paths, works regardless of notebook cwd.
+%%bash
+cd /content/rx || { echo "❌ /content/rx missing — run the setup cell (cell 0) first"; exit 1; }
+python scripts/build_splits.py --push && python scripts/augment_refusals.py
+"""),
+        code("""import json
+rep = json.load(open("/content/rx/results/tool_overlap_report.json"))
 print("test tools:", rep["n_test_tools"], "| uncovered in train:", rep["n_uncovered_in_train"],
       "| test items w/ novel tool:", rep.get("test_items_with_novel_tool"))
 freq = rep["test_tool_counts"]
