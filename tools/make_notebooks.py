@@ -8,6 +8,8 @@ OUT = Path(__file__).resolve().parents[1] / "notebooks"
 OUT.mkdir(exist_ok=True)
 
 SETUP = """#@title 0. Setup — clone repo, install deps, secrets
+# NOTE: if a previous clone exists and your notebook shell is INSIDE it,
+# `%cd /content` FIRST, then `!rm -rf /content/rx`, then re-run this cell.
 REPO_URL = "https://github.com/strdst7/TinyToolCaller-RX.git"  #@param {type:"string"}
 BRANCH = "main"  #@param {type:"string"}
 
