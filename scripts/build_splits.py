@@ -27,6 +27,7 @@ def main() -> None:
                     help="bucket = strdst77 CC-BY-4.0 mirror (no token needed); "
                          "gated = Salesforce repo via load_dataset")
     args = ap.parse_args()
+    token = os.environ.get("HF_TOKEN")  # needed for --push in BOTH source paths
 
     if args.source == "bucket":
         ds, sha = data.load_source_bucket()
@@ -38,7 +39,6 @@ def main() -> None:
                        "mirror_synced": "2026-12-04"}
         print(f"loaded {len(ds)} rows from bucket mirror, sha256={sha[:12]}…")
     else:
-        token = os.environ.get("HF_TOKEN")
         if not token:
             print("WARNING: HF_TOKEN not set — gated xLAM will fail to load.")
         ds = data.load_source(token=token)
