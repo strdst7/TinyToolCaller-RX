@@ -109,9 +109,9 @@ All numbers live in `results/` and are **placeholders until the training runs fi
 | Reference publication | [TinyToolCaller (Ready Tensor)](https://app.readytensor.ai/publications/tinytoolcaller-qlora-fine-tuning-of-a-15b-llm-for-reliable-function-calling-a95jlwdioKYatbzl8OKNS) |
 | Reference code | https://github.com/strdst7/TinyToolCaller |
 | Base model | https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct |
-| Source dataset | https://huggingface.co/datasets/Salesforce/xlam-function-calling-60k |
-| RX dataset (splits) | `<your-hf-user>/tinytoolcaller-rx-splits` *(published by notebook 01)* |
-| RX model | `<your-hf-user>/tinytoolcaller-rx-qwen25-1.5b` *(published by notebook 05)* |
+| Source dataset | https://huggingface.co/datasets/Salesforce/xlam-function-calling-60k (canonical, gated) · [CC-BY-4.0 mirror bucket](https://huggingface.co/buckets/strdst77/xlam-function-calling-60k-bucket) (used by default, no token needed) |
+| RX dataset (splits) | `strdst77/tinytoolcaller-rx-splits` *(published by notebook 01)* |
+| RX model | `strdst77/tinytoolcaller-rx-qwen25-1.5b` *(published by notebook 05)* |
 
 ## Honest caveats (kept from the original, extended)
 

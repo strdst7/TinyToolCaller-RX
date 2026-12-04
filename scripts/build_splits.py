@@ -23,13 +23,29 @@ def main() -> None:
     ap.add_argument("--out", default=str(config.DATA_DIR))
     ap.add_argument("--push", action="store_true",
                     help="upload splits to HF hub as $HF_USERNAME/tinytoolcaller-rx-splits")
+    ap.add_argument("--source", choices=["bucket", "gated"], default="bucket",
+                    help="bucket = strdst77 CC-BY-4.0 mirror (no token needed); "
+                         "gated = Salesforce repo via load_dataset")
     args = ap.parse_args()
 
-    token = os.environ.get("HF_TOKEN")
-    if not token:
-        print("WARNING: HF_TOKEN not set — gated xLAM will fail to load.")
-
-    ds = data.load_source(token=token)
+    if args.source == "bucket":
+        ds, sha = data.load_source_bucket()
+        source_desc = {"source": "bucket-mirror",
+                       "url": config.SOURCE_BUCKET_URL,
+                       "upstream": config.SOURCE_DATASET,
+                       "license": "CC-BY-4.0",
+                       "file_sha256": sha,
+                       "mirror_synced": "2026-12-04"}
+        print(f"loaded {len(ds)} rows from bucket mirror, sha256={sha[:12]}…")
+    else:
+        token = os.environ.get("HF_TOKEN")
+        if not token:
+            print("WARNING: HF_TOKEN not set — gated xLAM will fail to load.")
+        ds = data.load_source(token=token)
+        source_desc = {"source": "gated-hub", "url": config.SOURCE_DATASET,
+                       "license": "CC-BY-4.0",
+                       "file_sha256": None,
+                       "mirror_synced": None}
     print(f"source rows: {len(ds)}")
 
     splits = data.build_splits(ds, seed=config.SEED)
@@ -49,18 +65,27 @@ def main() -> None:
     Path(config.RESULTS_DIR).mkdir(exist_ok=True, parents=True)
     with open(config.RESULTS_DIR / "tool_overlap_report.json", "w") as f:
         json.dump(overlap, f, indent=2, default=str)
+    with open(config.RESULTS_DIR / "source_provenance.json", "w") as f:
+        json.dump(source_desc, f, indent=2)
+    print("provenance -> results/source_provenance.json")
 
     if uncovered:
-        # Protocol choice (documented in EVAL_PROTOCOL §1): uncovered tool names
-        # are allowed only if their test frequency is < 1% of items; otherwise fail.
-        freq = dict(overlap["top_test_tools"])
-        bad = [t for t in overlap["uncovered"]
-               if freq.get(t, 0) >= 10]  # ≥10 items = ≥1% of 1k test set
+        # Protocol rule (EVAL_PROTOCOL §1, amended 2026-12-04 before any run):
+        # uncovered tool names are allowed ONLY if no single one appears in
+        # ≥10 test items (≥1%); the check uses the FULL per-tool counts.
+        freq = overlap["test_tool_counts"]
+        bad = [t for t in overlap["uncovered"] if freq.get(t, 0) >= 10]
+        novel_items = sum(1 for ex in splits["test"]
+                          if {t["name"] for t in ex["tools"]}
+                          & set(overlap["uncovered"]))
+        overlap["test_items_with_novel_tool"] = novel_items
+        print(f"test items containing ≥1 unseen-in-train tool: "
+              f"{novel_items}/{len(splits['test'])} (stratified in eval)")
         if bad:
             raise SystemExit(
-                f"Protocol violation: tools {bad} appear ≥1% in test but never in "
-                "train. Re-run with a different seed ONLY if you record it in "
-                "results/DEVIATIONS.md (and never re-draw test after peeking).")
+                f"Protocol violation: tools {bad} appear ≥1% in test but never "
+                "in train. Re-run with a different seed ONLY if you record it "
+                "in results/DEVIATIONS.md (and never re-draw test after peeking).")
     print("✅ splits valid, overlap within protocol tolerance")
 
     for name, s in splits.items():
@@ -79,6 +104,10 @@ def main() -> None:
         api.upload_file(
             path_or_fileobj=str(config.RESULTS_DIR / "tool_overlap_report.json"),
             path_in_repo="tool_overlap_report.json",
+            repo_id=repo, repo_type="dataset", token=token)
+        api.upload_file(
+            path_or_fileobj=str(config.RESULTS_DIR / "source_provenance.json"),
+            path_in_repo="source_provenance.json",
             repo_id=repo, repo_type="dataset", token=token)
         print(f"✅ pushed to https://huggingface.co/datasets/{repo} (v1.0.0 — tag this)")
 

@@ -7,7 +7,15 @@ in `results/DEVIATIONS.md` with a reason.
 
 ## 1. Splits (built by `scripts/build_splits.py`, seed 42)
 
-Source: `Salesforce/xlam-function-calling-60k` (gated; terms accepted with HF account).
+Source: `Salesforce/xlam-function-calling-60k` (CC-BY-4.0). Accessed via the
+**CC-BY-4.0 mirror bucket** `strdst77/xlam-function-calling-60k-bucket`
+(raw JSON, mirror synced 2026-12-04; the gated Salesforce repo remains the
+canonical upstream and `--source gated` uses `load_dataset` directly).
+
+Provenance is recorded at build time in `results/source_provenance.json`
+(source URL, license, **sha256 of the raw JSON file**, mirror date) and pushed
+alongside the splits — so any later re-sync that changes the data is detectable
+and would invalidate existing splits.
 
 | Split | Size | Drawn from | Usage |
 | --- | ---: | --- | --- |
@@ -15,6 +23,11 @@ Source: `Salesforce/xlam-function-calling-60k` (gated; terms accepted with HF ac
 | `val` | 500 | remaining pool | checkpoint selection, early stopping, ablations |
 | `train` | 5,000 | remaining pool | SFT training |
 | `train_full` | 55,500 | remaining pool | optional scale-up experiment (paid compute) |
+
+Note: the source contains 1,854 exact duplicate query texts (58,146 unique of
+60,000; e.g. "is the year 2000 a leap year?" ×27). Deduplication happens at
+**load time**, before any splitting (first occurrence kept); the duplicate
+count is recorded in `results/source_provenance.json`.
 
 Constraints enforced at build time:
 
@@ -50,6 +63,15 @@ model returns `{"name": "none"}` with empty arguments.
 **Repair loop:** a second generation is allowed with the one-shot repair prompt
 (`repair.py`) only when level-1 parsing fails. `O-FME` and `O-FME+repair` are
 always reported as separate columns.
+
+**Tool-familiarity stratification** (protocol amendment 2026-12-04, made
+*before* any training run, after real-data validation of the splits): the test
+pool contains items whose tool list includes tool names never seen in train
+(148/1,000 items at seed 42; no single novel tool exceeds 4 test items, within
+the §1 tolerance). Every test evaluation therefore reports O-FME **overall** and
+**per stratum**: `seen tools` (all tool names in the item appeared in train)
+and `novel tools` (≥1 name unseen in train). Headline claims quote the overall
+number; the novel-tools stratum quantifies generalization to new tools.
 
 ## 4. Statistical analysis (`src/tinytoolcaller_rx/stats.py`)
 

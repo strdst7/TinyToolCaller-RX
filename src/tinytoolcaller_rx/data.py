@@ -46,7 +46,63 @@ def load_source(n: int | None = None, token: str | None = None) -> Dataset:
     ds = ds.map(_coerce_example, remove_columns=ds.column_names, desc="coerce")
     ds = ds.filter(lambda ex: bool(ex.get("query")) and bool(ex.get("gold")),
                    desc="valid rows")
+    ds = dedup_by_query(ds)
     return ds if n is None else ds.select(range(min(n, len(ds))))
+
+
+# ------------------------------------------------- CC-BY-4.0 mirror (buckets)
+def load_source_bucket(cache: Path | None = None) -> tuple[Dataset, str]:
+    """Load xLAM-60k from the strdst77 mirror bucket (no gating, no HF token).
+
+    HF buckets are object storage, not `datasets` repos: download the raw JSON
+    once (96 MB, cached), parse, coerce. Returns (dataset, sha256_of_file) —
+    the hash is the dataset provenance recorded by build_splits.py.
+    """
+    import hashlib
+    import json as _json
+
+    cache = cache or (config.DATA_DIR / "xlam_function_calling_60k.json")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    sha = ""
+    if cache.exists() and (cache.parent / "source.sha256").exists():
+        sha = (cache.parent / "source.sha256").read_text().strip()
+    if not cache.exists() or not sha:
+        import requests
+        with requests.get(config.SOURCE_BUCKET_URL, stream=True,
+                          timeout=120) as r:
+            r.raise_for_status()
+            tmp = cache.with_suffix(".part")
+            h = hashlib.sha256()
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_content(1 << 20):
+                    f.write(chunk)
+                    h.update(chunk)
+            tmp.rename(cache)
+            sha = h.hexdigest()
+            (cache.parent / "source.sha256").write_text(sha + "\n")
+    rows = _json.loads(cache.read_text(encoding="utf-8"))
+    coerced = [c for ex in rows if (c := _coerce_example(ex))]
+    ds = Dataset.from_list(coerced)
+    ds = dedup_by_query(ds)
+    return ds, sha
+
+
+def dedup_by_query(ds: Dataset) -> Dataset:
+    """Drop exact query-text duplicates (normalized) BEFORE any splitting.
+
+    The source contains 1,854 duplicate query texts (e.g. 'is the year 2000 a
+    leap year?' ×27); if they survived into splits, identical items could leak
+    between train and test. First occurrence is kept (deterministic). Returns
+    the deduplicated dataset.
+    """
+    seen = set()
+    keep = []
+    for i, ex in enumerate(ds):
+        norm = " ".join(ex["query"].lower().split())
+        if norm not in seen:
+            seen.add(norm)
+            keep.append(i)
+    return ds.select(keep)
 
 
 # ------------------------------------------------------------- split building
@@ -115,6 +171,8 @@ def tool_overlap_report(splits: dict[str, Dataset]) -> dict:
         "n_uncovered_in_train": len(uncovered),
         "uncovered": uncovered,
         "top_test_tools": test_counts.most_common(10),
+        "test_tool_counts": dict(test_counts),   # FULL counts — abort rules
+        "test_items_with_novel_tool": None,      # filled by callers if needed
     }
 
 

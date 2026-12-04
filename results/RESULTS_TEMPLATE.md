@@ -16,6 +16,13 @@ Artifact: `results/test_eval.json` (notebook 03)
 | O-FME + one-shot repair | (pending) | (pending) | (pending) | — | — | — |
 | Mean arg F1 | (pending) | (pending) | (pending) | — | — | — |
 
+**Tool-familiarity strata (amendment 2026-12-04, pre-run)** — artifact: `results/test_eval.json`
+
+| Stratum | n | JSON valid | Tool exact | O-FME |
+| --- | ---: | ---: | ---: | ---: |
+| seen tools (all names in train) | (pending) | | | |
+| novel tools (≥1 name unseen) | (pending) | | | |
+
 Reference points from the original publication (200 *development* examples —
 NOT comparable 1:1; ours are held-out, n=1,000): valid JSON 78.5→98.0%,
 tool 65→92.5%, args 42→84%.

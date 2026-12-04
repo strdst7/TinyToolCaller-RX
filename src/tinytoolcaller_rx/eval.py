@@ -27,19 +27,27 @@ def generate(tok, model, prompt: str, max_new_tokens: int = 256) -> str:
 
 
 def eval_split(model, tok, split: Dataset, n: int | None = None,
-               use_repair: bool = True, desc: str = "eval") -> dict:
+               use_repair: bool = True, desc: str = "eval",
+               train_tool_names: set | None = None) -> dict:
     """Score a split; returns {summary, summary_repaired, rows}.
 
-    Rows are also written to results/<name>.json by the caller (eval script).
+    With `train_tool_names` set (the tool universe the model saw in training),
+    rows are stratified: items whose tool list contains ≥1 novel tool are
+    scored separately (protocol amendment 2026-12-04 — ~15% of the test pool
+    contains unseen-in-train tool names; both strata are always reported).
     """
     if n:
         split = split.select(range(min(n, len(split))))
-    rows, rows_repaired = [], []
+    rows, rows_repaired, novel_flags = [], [], []
 
     for i, ex in enumerate(split):
         prompt = data.to_prompt_text(ex)
         raw = generate(tok, model, prompt)
         s = metrics.score_item(raw, ex["gold"])
+        s["novel_tools"] = bool(
+            train_tool_names is not None
+            and ({t["name"] for t in ex["tools"]} - train_tool_names))
+        novel_flags.append(s["novel_tools"])
         rows.append(s)
 
         if use_repair and repair.needs_repair(raw):
@@ -61,11 +69,20 @@ def eval_split(model, tok, split: Dataset, n: int | None = None,
 
     summary = metrics.summarize(rows)
     summary_repaired = metrics.summarize(rows_repaired)
-    return {"summary": summary, "summary_repaired": summary_repaired,
-            "rows": [{"json_valid": r["json_valid"],
-                      "tool_exact": r["tool_exact"],
-                      "args_exact": r["args_exact"],
-                      "arg_f1": round(r["arg_f1"], 4)} for r in rows]}
+    out = {"summary": summary, "summary_repaired": summary_repaired,
+           "rows": [{"json_valid": r["json_valid"],
+                     "tool_exact": r["tool_exact"],
+                     "args_exact": r["args_exact"],
+                     "arg_f1": round(r["arg_f1"], 4),
+                     "novel_tools": r["novel_tools"]} for r in rows]}
+    if train_tool_names is not None:
+        seen_idx = [i for i, f in enumerate(novel_flags) if not f]
+        novel_idx = [i for i, f in enumerate(novel_flags) if f]
+        out["stratum_seen_tools"] = {
+            "n": len(seen_idx), **metrics.summarize([rows[i] for i in seen_idx])}
+        out["stratum_novel_tools"] = {
+            "n": len(novel_idx), **metrics.summarize([rows[i] for i in novel_idx])}
+    return out
 
 
 def save_results(result: dict, path: str, meta: dict | None = None) -> None:

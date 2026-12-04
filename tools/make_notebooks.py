@@ -40,9 +40,10 @@ def nb(cells):
 NOTEBOOKS = {
     "01_data_prep.ipynb": nb([
         md("# 01 — Data prep: build the pre-registered splits\n",
-           "Downloads gated **xLAM-60k** (accept its terms on the dataset page with your HF account first).",
+           "Loads xLAM-60k from the **CC-BY-4.0 mirror bucket** (no gating, no token needed) —",
+           "or pass `--source gated` with `HF_TOKEN` to use the canonical Salesforce repo.",
            "Draws **test (1,000) → val (500) → train (5,000)**, seed 42, *test first*.",
-           "Adds the 200-item robustness set. Pushes splits to your HF hub.\n",
+           "Adds the 200-item robustness set. Pushes splits + provenance to your HF hub.\n",
            "**Protocol:** `docs/EVAL_PROTOCOL.md` §1 — read it before running this cell."),
         code(SETUP),
         md("## Build splits"),
@@ -115,7 +116,9 @@ user = os.environ["HF_USERNAME"]
 splits = load_dataset(f"{user}/{config.SPLITS_REPO}")
 m = mm.load_for_inference("artifacts/adapter_main/adapter")
 tok = mm.load_tokenizer()
-res = ev.eval_split(m, tok, splits["test"], desc="TEST")
+train_tools = {t["name"] for ex in splits["train"] for t in ex["tools"]}
+print(f"train tool universe: {len(train_tools)} names")
+res = ev.eval_split(m, tok, splits["test"], desc="TEST", train_tool_names=train_tools)
 
 # --- base model on the SAME items for McNemar pairing ---
 mb = mm.load_base("nf4")
@@ -136,6 +139,8 @@ out = {"summary": res["summary"], "summary_repaired": res["summary_repaired"],
        "summary_base": res_base["summary"], "stats": stat_out}
 json.dump(out, open("results/test_eval.json", "w"), indent=2)
 print(json.dumps(out["summary"], indent=2))
+print("stratum seen-tools :", {k: round(v,3) for k,v in res["stratum_seen_tools"].items() if isinstance(v,float)})
+print("stratum novel-tools:", {k: round(v,3) for k,v in res["stratum_novel_tools"].items() if isinstance(v,float)})
 EOF"""),
         md("## Significance summary"),
         code("""#@title Read out Wilson CIs, McNemar p-values, effect sizes

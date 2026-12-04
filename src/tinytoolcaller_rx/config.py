@@ -9,7 +9,10 @@ from pathlib import Path
 
 # ----------------------------------------------------------------------------- ids
 BASE_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
-SOURCE_DATASET = "Salesforce/xlam-function-calling-60k"
+SOURCE_DATASET = "Salesforce/xlam-function-calling-60k"          # canonical (gated)
+SOURCE_BUCKET_URL = ("https://huggingface.co/buckets/strdst77/"
+                     "xlam-function-calling-60k-bucket/resolve/"
+                     "xlam_function_calling_60k.json")            # CC-BY-4.0 mirror
 SPLITS_REPO = "tinytoolcaller-rx-splits"  # pushed under $HF_USERNAME by notebook 01
 MERGED_MODEL = "tinytoolcaller-rx-qwen25-1.5b"
 WANDB_PROJECT = "tinytoolcaller-rx"
