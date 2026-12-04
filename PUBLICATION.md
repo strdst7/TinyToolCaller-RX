@@ -35,7 +35,7 @@ Train/val/test share zero queries (hash-set asserted at build). Every test tool 
 
 ### 3.2 Fine-tuning
 
-QLoRA on Qwen2.5-1.5B-Instruct: 4-bit NF4 with double quantization, fp16 compute (T4/Turing), LoRA r=16 α=32 over all linear projections, TRL-style SFT with completion-only loss (prompt tokens masked), effective batch 16, lr 2e-4 cosine, 2 epochs, paged AdamW-8bit, gradient checkpointing. Training text is ChatML with a fixed system prompt; the same prompt is used verbatim at inference. One-shot JSON repair (retry-on-invalid) is inherited from the original and always reported as a *separate* column from raw scores.
+QLoRA on Qwen2.5-1.5B-Instruct: 4-bit NF4 with double quantization, fp16 compute (T4/Turing), LoRA r=16 α=32 over all linear projections, TRL-style SFT with completion-only loss (prompt tokens masked), effective batch 16 (per-device 2 × accumulation 8 — the original per-device 4 OOMs on a 14.6 GB T4 at the fp32 logits upcast; amendment 2026-12-04, before any completed run), lr 2e-4 cosine, 2 epochs, paged AdamW-8bit, gradient checkpointing (non-reentrant). Training text is ChatML with a fixed system prompt; the same prompt is used verbatim at inference. One-shot JSON repair (retry-on-invalid) is inherited from the original and always reported as a *separate* column from raw scores.
 
 ### 3.3 Metrics — O-FME family
 

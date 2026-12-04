@@ -66,8 +66,8 @@ QLORA = {
     "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj",
                        "gate_proj", "up_proj", "down_proj"],
     "seq_len": 1024,
-    "per_device_batch": 4,
-    "grad_accum": 4,          # effective batch 16
+    "per_device_batch": 2,    # T4: 4 OOMs at the fp16→fp32 logits upcast
+    "grad_accum": 8,          # (2 × 8 = 16) — effective batch unchanged
     "epochs": 2,
     "lr": 2e-4,
     "warmup_ratio": 0.03,

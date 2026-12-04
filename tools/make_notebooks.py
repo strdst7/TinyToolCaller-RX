@@ -34,6 +34,11 @@ def md(*lines): return {"cell_type": "markdown", "metadata": {}, "source": "\n".
 def code(src): return {"cell_type": "code", "metadata": {}, "source": src, "execution_count": None, "outputs": []}
 
 def nb(cells):
+    badge = md('<a href="https://colab.research.google.com/github/strdst7/'
+               'TinyToolCaller-RX/blob/main/notebooks/01_data_prep.ipynb" '
+               'target="_parent"><img src="https://colab.research.google.com/'
+               'assets/colab-badge.svg" alt="Open In Colab"/></a>\n')
+    cells = [badge] + cells
     return {"nbformat": 4, "nbformat_minor": 5,
             "metadata": {"colab": {"provenance": []},
                          "kernelspec": {"name": "python3", "display_name": "Python 3"},
@@ -107,33 +112,82 @@ print("   https://huggingface.co/datasets/<your-user>/tinytoolcaller-rx-splits")
            "Logs to W&B when `WANDB_API_KEY` is set. Splits are re-downloaded from the hub — no in-memory drift."),
         code(SETUP),
         md("## GPU sanity"),
-        code("""#@title Verify T4 + fp16 constraint
+        code("""#@title Verify T4 + set allocator config BEFORE torch initializes CUDA
+import os
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 import torch
 assert torch.cuda.is_available(), "Runtime ▸ Change runtime type ▸ T4 GPU"
 print(torch.cuda.get_device_name(0), f"{torch.cuda.get_device_properties(0).total_memory/1e9:.1f} GB")
 # Turing has no bf16 units — train.py hard-pins fp16; this assert documents why
-print("compute capability:", torch.cuda.get_device_capability(0), "(<8.0 → fp16, never bf16)")"""),
+print("compute capability:", torch.cuda.get_device_capability(0), "(<8.0 → fp16, never bf16)")
+print("effective batch: 2 × 8 accum = 16 (T4 OOM-safe)")"""),
         md("## Train"),
         code("""#@title SFT — main configuration
-!python - <<'EOF'
-import sys; sys.path.insert(0, "src")
 import os
+import sys
+
+# Ensure we add the absolute path of the src directory to sys.path
+abs_src_path = "/content/rx/src"
+if abs_src_path not in sys.path:
+    sys.path.insert(0, abs_src_path)
+
+# Automatically correct the working directory if it reset
+if os.path.exists("/content/rx"):
+    os.chdir("/content/rx")
+
+from huggingface_hub import HfApi
 from datasets import load_dataset
 from tinytoolcaller_rx import config, train
 
-user = os.environ["HF_USERNAME"]
+user = os.environ.get("HF_USERNAME", "")
+token = os.environ.get("HF_TOKEN")
+
+# Diagnostic: list user's datasets to see if the name matches config.SPLITS_REPO
+try:
+    api = HfApi(token=token)
+    user_datasets = [d.id for d in api.list_datasets(author=user)]
+    print(f"Available datasets under '{user}':", user_datasets)
+    print(f"Expected repository name: {user}/{config.SPLITS_REPO}")
+except Exception as e:
+    print("Could not list user datasets:", e)
+
 splits = load_dataset(f"{user}/{config.SPLITS_REPO}",
                       data_files={"train": "data/train.jsonl",
                                   "val": "data/val.jsonl",
-                                  "test": "data/test.jsonl"})
+                                  "test": "data/test.jsonl"},
+                      token=token)
 adapter = train.train(splits["train"], output_dir="artifacts/adapter_main")
 print("✅ adapter ->", adapter)
-EOF
+
 !python scripts/capture_environment.py"""),
         md("## Loss curve"),
-        code("""import json, matplotlib.pyplot as plt
-h = json.load(open("artifacts/adapter_main/loss_history.json"))
-plt.plot([x["step"] for x in h], [x["loss"] for x in h]); plt.xlabel("step"); plt.ylabel("loss"); plt.show()"""),
+        code("""import os
+import json
+import matplotlib.pyplot as plt
+
+history_path = "artifacts/adapter_main/loss_history.json"
+
+if not os.path.exists(history_path):
+    print(f"❌ Loss history file not found at '{history_path}'.")
+    print("Please make sure the training cell above has completed successfully before running this plot.")
+else:
+    with open(history_path) as f:
+        h = json.load(f)
+
+    steps = [x["step"] for x in h if "step" in x and "loss" in x]
+    losses = [x["loss"] for x in h if "step" in x and "loss" in x]
+
+    if not steps:
+         print("⚠️ No step/loss metrics found in the history file yet.")
+    else:
+         plt.figure(figsize=(8, 5))
+         plt.plot(steps, losses, marker='o', label='Training Loss')
+         plt.xlabel("Step")
+         plt.ylabel("Loss")
+         plt.title("SFT Training Loss Curve")
+         plt.grid(True)
+         plt.legend()
+         plt.show()"""),
     ]),
     "03_eval_and_stats.ipynb": nb([
         md("# 03 — Held-out evaluation + significance (THE notebook)\n",
