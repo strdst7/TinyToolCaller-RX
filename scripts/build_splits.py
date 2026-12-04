@@ -106,6 +106,13 @@ def main() -> None:
             user = api.whoami()["name"]
             repo = f"{user}/{config.SPLITS_REPO}"
             api.create_repo(repo, repo_type="dataset", exist_ok=True, private=False)
+            # newer hub versions default API-created datasets to gated="auto",
+            # which blocks anonymous downloads — disable it explicitly
+            try:
+                api.update_repo_settings(repo, repo_type="dataset", gated=False)
+            except Exception as e:  # noqa: BLE001
+                print(f"(could not auto-disable gating: {e} — set it public/"
+                      "ungated in the dataset's Settings if downloads 403)")
             # version-proof push: upload the JSONL files directly (push_to_hub's
             # split kwargs vary across `datasets` versions)
             for name in ("train", "val", "test"):
