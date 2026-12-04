@@ -100,23 +100,34 @@ def main() -> None:
         args.push = False
 
     if args.push:
-        from huggingface_hub import HfApi
-        api = HfApi(token=token)
-        user = api.whoami()["name"]
-        repo = f"{user}/{config.SPLITS_REPO}"
-        api.create_repo(repo, repo_type="dataset", exist_ok=True, private=False)
-        for name in ("train", "val", "test"):
-            splits[name].push_to_hub(repo, config_name="splits",
-                                     split_name=name, token=token)
-        api.upload_file(
-            path_or_fileobj=str(config.RESULTS_DIR / "tool_overlap_report.json"),
-            path_in_repo="tool_overlap_report.json",
-            repo_id=repo, repo_type="dataset", token=token)
-        api.upload_file(
-            path_or_fileobj=str(config.RESULTS_DIR / "source_provenance.json"),
-            path_in_repo="source_provenance.json",
-            repo_id=repo, repo_type="dataset", token=token)
-        print(f"✅ pushed to https://huggingface.co/datasets/{repo} (v1.0.0 — tag this)")
+        try:
+            from huggingface_hub import HfApi
+            api = HfApi(token=token)
+            user = api.whoami()["name"]
+            repo = f"{user}/{config.SPLITS_REPO}"
+            api.create_repo(repo, repo_type="dataset", exist_ok=True, private=False)
+            for name in ("train", "val", "test"):
+                splits[name].push_to_hub(repo, config_name="splits",
+                                         split_name=name, token=token)
+            api.upload_file(
+                path_or_fileobj=str(config.RESULTS_DIR / "tool_overlap_report.json"),
+                path_in_repo="tool_overlap_report.json",
+                repo_id=repo, repo_type="dataset", token=token)
+            api.upload_file(
+                path_or_fileobj=str(config.RESULTS_DIR / "source_provenance.json"),
+                path_in_repo="source_provenance.json",
+                repo_id=repo, repo_type="dataset", token=token)
+            print(f"✅ pushed to https://huggingface.co/datasets/{repo} (v1.0.0 — tag this)")
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            print("\n❌ PUSH FAILED:", msg[:600])
+            if any(s in msg for s in ("403", "Permission", "not allowed", "forbidden")) \
+                    or "write" in msg.lower():
+                print("   Likely cause: HF_TOKEN is fine-grained WITHOUT repo write access.")
+                print("   Fix: create a CLASSIC token with Write role at")
+                print("   https://huggingface.co/settings/tokens → update the HF_TOKEN")
+                print("   Colab secret → re-run this cell (everything else is cached).")
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -83,7 +83,13 @@ except Exception:
 
 subprocess.run([sys.executable, "-m", "pytest", "tests/", "-q"], check=True)
 
-subprocess.run([sys.executable, "scripts/build_splits.py", "--push"], check=True)
+r = subprocess.run([sys.executable, "scripts/build_splits.py", "--push"],
+                   capture_output=True, text=True)
+print(r.stdout)
+if r.returncode != 0:
+    print("❌ build_splits.py failed — stderr:")
+    print(r.stderr[-3000:])
+    raise SystemExit(1)
 subprocess.run([sys.executable, "scripts/augment_refusals.py"], check=True)
 
 rep = json.load(open("results/tool_overlap_report.json"))
