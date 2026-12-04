@@ -92,6 +92,13 @@ def main() -> None:
         stats = data.dataset_stats(s)
         print(f"stats[{name}]: {stats}")
 
+    if args.push and not os.environ.get("HF_TOKEN"):
+        print("\n⚠️ HF_TOKEN not set — splits BUILT but NOT pushed.")
+        print("   Add the secret in Colab (key icon ▸ Add new secret): name HF_TOKEN,")
+        print("   value = a Write-role token from https://huggingface.co/settings/tokens")
+        print("   Then re-run this cell — everything else is skipped, only the push runs.")
+        args.push = False
+
     if args.push:
         from huggingface_hub import HfApi
         api = HfApi(token=token)
