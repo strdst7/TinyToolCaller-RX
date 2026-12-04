@@ -73,13 +73,9 @@ def main() -> None:
         if (config.DATA_DIR / "test.jsonl").exists() else None
     if test is None:
         raise SystemExit("run scripts/build_splits.py first")
-    # paraphrase/distractor items derive from a FIXED slice of test's tool space
-    # but use DIFFERENT queries drawn from the train_full leftovers pool, so the
-    # test set itself is never modified and never re-scored with new items.
-    pool = data.load_source(token=None) if False else None  # noqa: F841
     # robustness items come from train_pool leftovers — offline build:
     with open(config.DATA_DIR / "train_full.jsonl") as f:
-        leftover = [json.loads(l) for l in f]
+        leftover = [data.as_row(json.loads(l)) for l in f]
     leftover = leftover[config.TRAIN_SIZE:]  # beyond the 5k train slice
     rng.shuffle(leftover)
     picks = leftover[:200]

@@ -29,6 +29,11 @@ Note: the source contains 1,854 exact duplicate query texts (58,146 unique of
 **load time**, before any splitting (first occurrence kept); the duplicate
 count is recorded in `results/source_provenance.json`.
 
+Storage format: `gold` and `tools` are stored as **canonical JSON strings**
+(Arrow-safe — argument values mix lists and scalars across rows, which breaks
+pyarrow struct inference; this mirrors how xLAM itself ships these fields).
+Rows decode via `tinytoolcaller_rx.data.as_row()` at every read site.
+
 Constraints enforced at build time:
 
 - **Tool-name disjointness:** every tool name appearing in `test` must appear in at

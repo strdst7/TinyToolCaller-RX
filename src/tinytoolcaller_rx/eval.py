@@ -40,7 +40,8 @@ def eval_split(model, tok, split: Dataset, n: int | None = None,
         split = split.select(range(min(n, len(split))))
     rows, rows_repaired, novel_flags = [], [], []
 
-    for i, ex in enumerate(split):
+    for i, raw_ex in enumerate(split):
+        ex = data.as_row(raw_ex)
         prompt = data.to_prompt_text(ex)
         raw = generate(tok, model, prompt)
         s = metrics.score_item(raw, ex["gold"])

@@ -40,14 +40,46 @@ def _coerce_example(ex: dict) -> dict:
     }
 
 
+# ------------------------------------------------- arrow-safe storage format
+# HF datasets back rows with pyarrow. `arguments` mixes types across rows
+# (lists in one row, scalars in another), so dict-typed columns fail inference
+# with ArrowInvalid: cannot mix list and non-list values — exactly why xLAM
+# ships these fields as strings. We store canonical JSON strings and decode on
+# read via as_row(); all consumers call it before touching gold/tools.
+def _arrow_safe_rows(rows: list[dict]) -> list[dict]:
+    return [{"query": r["query"],
+             "gold": json.dumps(r["gold"], ensure_ascii=False,
+                                separators=(",", ":")),
+             "tools": json.dumps(r["tools"], ensure_ascii=False,
+                                 separators=(",", ":"))}
+            for r in rows]
+
+
+def as_row(ex: dict) -> dict:
+    """Decode one dataset row: `gold`/`tools` JSON strings → dicts (no-op when
+    already decoded, e.g. robustness sets built in memory)."""
+    if isinstance(ex.get("gold"), str):
+        ex = dict(ex)
+        ex["gold"] = json.loads(ex["gold"])
+        if isinstance(ex.get("tools"), str):
+            ex["tools"] = json.loads(ex["tools"])
+    return ex
+
+
 def load_source(n: int | None = None, token: str | None = None) -> Dataset:
     """Load xLAM-60k (gated). `token` from HF_TOKEN."""
     ds = load_dataset(config.SOURCE_DATASET, split="train", token=token)
-    ds = ds.map(_coerce_example, remove_columns=ds.column_names, desc="coerce")
-    ds = ds.filter(lambda ex: bool(ex.get("query")) and bool(ex.get("gold")),
-                   desc="valid rows")
-    ds = dedup_by_query(ds)
-    return ds if n is None else ds.select(range(min(n, len(ds))))
+    coerced = [_coerce_example(ex) for ex in ds]
+    coerced = [r for r in coerced if r.get("query") and r.get("gold")]
+    seen: set[str] = set()
+    rows = []
+    for r in coerced:  # dedup inline (same rule as dedup_by_query)
+        norm = " ".join(r["query"].lower().split())
+        if norm not in seen:
+            seen.add(norm)
+            rows.append(r)
+    out = Dataset.from_list(_arrow_safe_rows(rows))
+    return out if n is None else out.select(range(min(n, len(out))))
 
 
 # ------------------------------------------------- CC-BY-4.0 mirror (buckets)
@@ -82,8 +114,15 @@ def load_source_bucket(cache: Path | None = None) -> tuple[Dataset, str]:
             (cache.parent / "source.sha256").write_text(sha + "\n")
     rows = _json.loads(cache.read_text(encoding="utf-8"))
     coerced = [c for ex in rows if (c := _coerce_example(ex))]
-    ds = Dataset.from_list(coerced)
-    ds = dedup_by_query(ds)
+    coerced = [r for r in coerced if r.get("query") and r.get("gold")]
+    seen: set[str] = set()
+    kept = []
+    for r in coerced:  # dedup inline (same rule as dedup_by_query)
+        norm = " ".join(r["query"].lower().split())
+        if norm not in seen:
+            seen.add(norm)
+            kept.append(r)
+    ds = Dataset.from_list(_arrow_safe_rows(kept))
     return ds, sha
 
 
@@ -150,14 +189,14 @@ def tool_overlap_report(splits: dict[str, Dataset]) -> dict:
     """
     train_tools: set[str] = set()
     for ex in splits["train"]:
-        train_tools |= _tool_names(ex["tools"])
+        train_tools |= _tool_names(as_row(ex)["tools"])
     val_tools: set[str] = set()
     for ex in splits["val"]:
-        val_tools |= _tool_names(ex["tools"])
+        val_tools |= _tool_names(as_row(ex)["tools"])
     test_tools: set[str] = set()
     test_counts = Counter()
     for ex in splits["test"]:
-        names = _tool_names(ex["tools"])
+        names = _tool_names(as_row(ex)["tools"])
         test_tools |= names
         test_counts.update(names)
 
@@ -180,6 +219,7 @@ def tool_overlap_report(splits: dict[str, Dataset]) -> dict:
 def to_training_text(ex: dict) -> str:
     """Full ChatML string with completion-only-friendly formatting."""
     from .formatting import render_chatml, build_user_message, format_tool_call
+    ex = as_row(ex)
     user = build_user_message(ex["query"], ex["tools"])
     assistant = format_tool_call(ex["gold"]["name"], ex["gold"]["arguments"])
     return render_chatml(config.SYSTEM_PROMPT, user, assistant)
@@ -187,6 +227,7 @@ def to_training_text(ex: dict) -> str:
 
 def to_prompt_text(ex: dict) -> str:
     from .formatting import render_chatml, build_user_message
+    ex = as_row(ex)
     return render_chatml(config.SYSTEM_PROMPT,
                          build_user_message(ex["query"], ex["tools"]))
 
@@ -196,6 +237,7 @@ def dataset_stats(split: Dataset) -> dict:
     """Cheap QC numbers for the publication's data section."""
     q_lens, n_tools, n_args = [], [], []
     for ex in split:
+        ex = as_row(ex)
         q_lens.append(len(ex["query"].split()))
         n_tools.append(len(ex["tools"]))
         n_args.append(len(ex["gold"]["arguments"]))

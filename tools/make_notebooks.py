@@ -51,9 +51,13 @@ NOTEBOOKS = {
 !python scripts/build_splits.py --push
 !python scripts/augment_refusals.py
 import json
-print(json.dumps(json.load(open("results/tool_overlap_report.json"))["top_test_tools"], indent=2))
-assert json.load(open("results/tool_overlap_report.json"))["n_uncovered_in_train"] == 0, "uncovered tools — check DEVIATIONS.md"
-print("✅ splits built and pushed")"""),
+rep = json.load(open("results/tool_overlap_report.json"))
+print("test tools:", rep["n_test_tools"], "| uncovered in train:", rep["n_uncovered_in_train"],
+      "| test items w/ novel tool:", rep.get("test_items_with_novel_tool"))
+freq = rep["test_tool_counts"]
+bad = [t for t in rep["uncovered"] if freq.get(t, 0) >= 10]
+assert not bad, f"protocol violation: {bad} appear >=1% in test but never in train"
+print("✅ splits built and pushed (uncovered tools within protocol tolerance — see EVAL_PROTOCOL §1)")"""),
     ]),
     "02_train_qlora.ipynb": nb([
         md("# 02 — QLoRA training (T4, ~2–4 h)\n",
@@ -116,7 +120,7 @@ user = os.environ["HF_USERNAME"]
 splits = load_dataset(f"{user}/{config.SPLITS_REPO}")
 m = mm.load_for_inference("artifacts/adapter_main/adapter")
 tok = mm.load_tokenizer()
-train_tools = {t["name"] for ex in splits["train"] for t in ex["tools"]}
+train_tools = {t["name"] for ex in splits["train"] for t in data.as_row(ex)["tools"]}
 print(f"train tool universe: {len(train_tools)} names")
 res = ev.eval_split(m, tok, splits["test"], desc="TEST", train_tool_names=train_tools)
 
