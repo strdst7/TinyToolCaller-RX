@@ -122,18 +122,36 @@ print(torch.cuda.get_device_name(0), f"{torch.cuda.get_device_properties(0).tota
 print("compute capability:", torch.cuda.get_device_capability(0), "(<8.0 → fp16, never bf16)")
 print("effective batch: 2 × 8 accum = 16 (T4 OOM-safe)")"""),
         md("## Train"),
-        code("""#@title SFT — main configuration
-import os
-import sys
+        code("""#@title SFT — main configuration (self-healing: clones repo + installs deps if missing)
+import importlib.util, os, subprocess, sys
 
-# Ensure we add the absolute path of the src directory to sys.path
-abs_src_path = "/content/rx/src"
-if abs_src_path not in sys.path:
-    sys.path.insert(0, abs_src_path)
+RX = "/content/rx"
+# self-heal: fresh GPU runtime ⇒ empty /content ⇒ clone + deps right here
+if not os.path.isdir(RX):
+    print("❌ /content/rx missing — cloning now (this is normal on a fresh runtime)")
+    subprocess.run(["git", "clone", "-q", "-b", "main",
+                    "https://github.com/strdst7/TinyToolCaller-RX.git", RX],
+                   check=True)
+os.chdir(RX)                              # repairs any broken cwd
+if "/content/rx/src" not in sys.path:
+    sys.path.insert(0, "/content/rx/src")
 
-# Automatically correct the working directory if it reset
-if os.path.exists("/content/rx"):
-    os.chdir("/content/rx")
+if importlib.util.find_spec("datasets") is None:
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q",
+                    "-r", "requirements.txt", "pytest"], check=True)
+    print("deps installed ✅")
+else:
+    print("deps already present ✅")
+
+try:
+    from google.colab import userdata
+    for k in ("HF_TOKEN", "WANDB_API_KEY", "HF_USERNAME"):
+        try:
+            os.environ[k] = userdata.get(k)
+        except Exception:
+            print(f"⚠️ secret {k} not set")
+except Exception:
+    pass
 
 from huggingface_hub import HfApi
 from datasets import load_dataset
