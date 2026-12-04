@@ -10,11 +10,12 @@ OUT.mkdir(exist_ok=True)
 SETUP = """#@title 0. Setup — clone repo, install deps, secrets
 # NOTE: if a previous clone exists and your notebook shell is INSIDE it,
 # `%cd /content` FIRST, then `!rm -rf /content/rx`, then re-run this cell.
+# (Or just Runtime ▸ Restart session — that resets everything cleanly.)
 REPO_URL = "https://github.com/strdst7/TinyToolCaller-RX.git"  #@param {type:"string"}
 BRANCH = "main"  #@param {type:"string"}
 
-!git clone -b $BRANCH $REPO_URL rx 2>/dev/null || true
-%cd rx
+!cd /content && git clone -b $BRANCH $REPO_URL rx 2>/dev/null || true
+%cd /content/rx
 !pip install -q -r requirements.txt pytest
 
 import os
@@ -25,7 +26,7 @@ for k in ("HF_TOKEN", "WANDB_API_KEY", "HF_USERNAME"):
         os.environ[k] = userdata.get(k)
     except Exception:
         print(f"⚠️ secret {k} not set — some steps will need it")
-!python -m pytest tests/ -q
+!python -m pytest tests/ -v
 !python scripts/capture_environment.py
 """
 
