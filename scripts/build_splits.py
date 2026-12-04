@@ -106,9 +106,33 @@ def main() -> None:
             user = api.whoami()["name"]
             repo = f"{user}/{config.SPLITS_REPO}"
             api.create_repo(repo, repo_type="dataset", exist_ok=True, private=False)
+            # version-proof push: upload the JSONL files directly (push_to_hub's
+            # split kwargs vary across `datasets` versions)
             for name in ("train", "val", "test"):
-                splits[name].push_to_hub(repo, config_name="splits",
-                                         split_name=name, token=token)
+                src = Path(args.out) / f"{name}.jsonl"
+                api.upload_file(path_or_fileobj=str(src),
+                                path_in_repo=f"data/{name}.jsonl",
+                                repo_id=repo, repo_type="dataset", token=token)
+            card = "\n".join([
+                "---", "license: cc-by-4.0", "---", "",
+                "# TinyToolCaller-RX splits",
+                "",
+                "Pre-registered splits (EVAL_PROTOCOL §1) for QLoRA fine-tuning of",
+                "Qwen2.5-1.5B-Instruct on xLAM function calling.",
+                "",
+                f"- source: {source_desc['source']} ({source_desc.get('upstream', '—')})",
+                f"- raw file sha256: `{source_desc.get('file_sha256')}`",
+                f"- mirror synced: {source_desc.get('mirror_synced')}",
+                f"- splits: train 5,000 · val 500 · test 1,000 (test drawn FIRST, seed 42)",
+                f"- test tool universe: {overlap['n_test_tools']} tools, "
+                f"{overlap['n_uncovered_in_train']} uncovered in train, "
+                f"{overlap.get('test_items_with_novel_tool')} test items contain a novel tool",
+                "- dedup: exact query texts dropped before splitting",
+                "- protocol: docs/EVAL_PROTOCOL.md in the project repo",
+            ])
+            api.upload_file(path_or_fileobj=card.encode(),
+                            path_in_repo="README.md",
+                            repo_id=repo, repo_type="dataset", token=token)
             api.upload_file(
                 path_or_fileobj=str(config.RESULTS_DIR / "tool_overlap_report.json"),
                 path_in_repo="tool_overlap_report.json",

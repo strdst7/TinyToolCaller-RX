@@ -122,7 +122,10 @@ from datasets import load_dataset
 from tinytoolcaller_rx import config, train
 
 user = os.environ["HF_USERNAME"]
-splits = load_dataset(f"{user}/{config.SPLITS_REPO}")
+splits = load_dataset(f"{user}/{config.SPLITS_REPO}",
+                      data_files={"train": "data/train.jsonl",
+                                  "val": "data/val.jsonl",
+                                  "test": "data/test.jsonl"})
 adapter = train.train(splits["train"], output_dir="artifacts/adapter_main")
 print("✅ adapter ->", adapter)
 EOF
@@ -146,7 +149,10 @@ import os
 from tinytoolcaller_rx import config
 
 user = os.environ["HF_USERNAME"]
-splits = load_dataset(f"{user}/{config.SPLITS_REPO}")
+splits = load_dataset(f"{user}/{config.SPLITS_REPO}",
+                      data_files={"train": "data/train.jsonl",
+                                  "val": "data/val.jsonl",
+                                  "test": "data/test.jsonl"})
 assert len(splits["test"]) == config.TEST_SIZE
 print("✅ test set:", len(splits["test"]), "items — protocol §1 satisfied")
 print("⚠️ This is the ONE test evaluation. Nothing after this notebook selects models.")"""),
@@ -159,7 +165,10 @@ from tinytoolcaller_rx import config, eval as ev, model as mm, data, metrics
 import os
 
 user = os.environ["HF_USERNAME"]
-splits = load_dataset(f"{user}/{config.SPLITS_REPO}")
+splits = load_dataset(f"{user}/{config.SPLITS_REPO}",
+                      data_files={"train": "data/train.jsonl",
+                                  "val": "data/val.jsonl",
+                                  "test": "data/test.jsonl"})
 m = mm.load_for_inference("artifacts/adapter_main/adapter")
 tok = mm.load_tokenizer()
 train_tools = {t["name"] for ex in splits["train"] for t in data.as_row(ex)["tools"]}
