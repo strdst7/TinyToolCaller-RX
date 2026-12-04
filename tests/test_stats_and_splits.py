@@ -46,9 +46,9 @@ def test_cohens_h_sign():
 def test_split_disjointness():
     datasets = pytest.importorskip("datasets")
     from tinytoolcaller_rx import data, config
-    # tiny synthetic pool to keep CI fast
+    # synthetic pool: must exceed TEST+VAL+TRAIN (6,500) for the size asserts
     pool = []
-    for i in range(2000):
+    for i in range(7000):
         pool.append({"query": f"unique request {i}",
                      "gold": {"name": "t", "arguments": {"i": i}},
                      "tools": [{"name": "t"}]})
