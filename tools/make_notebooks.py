@@ -136,7 +136,9 @@ os.chdir(RX)                              # repairs any broken cwd
 if "/content/rx/src" not in sys.path:
     sys.path.insert(0, "/content/rx/src")
 
-if importlib.util.find_spec("datasets") is None:
+if any(importlib.util.find_spec(m) is None
+       for m in ("datasets", "transformers", "peft", "accelerate",
+                 "bitsandbytes")):
     subprocess.run([sys.executable, "-m", "pip", "install", "-q",
                     "-r", "requirements.txt", "pytest"], check=True)
     print("deps installed ✅")
